@@ -1,0 +1,894 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Стенд плазмы</title>
+<meta name="claude:search" content="Интерактивный стенд светящейся сферы-плазмы на тёмном туманном фоне. Шар можно вращать мышью или пальцем и приближать колесом или щипком. Ползунок ИРК (индекса развития) меняет цвет сферы по шкале от угольного и серебристого через бордовый и янтарный к холодному белому, есть прогон всей шкалы, пресеты характера и настройки тумана. Похоже на 3D-превью светящегося стеклянного шара или планеты.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  /* VOICE  рабочий стенд: тихая панель, всё внимание сфере
+     IDEA   экран Plasma Stage продукта со сферой лендинга внутри
+     PICTURE живая сфера на весь экран, цвет — по ИРК
+     COLOUR ночной туман лендинга, текст тёплый белый, акцент роуз-голд продукта
+     TYPE   Inter 300/400/500 (системный шрифт, если Inter не загрузился)
+     LAYOUT ноутбук: сфера по центру, панель справа; телефон: сфера, снизу полоса ИРК, настройки листом */
+  :root {
+    color-scheme: dark;
+    --bg: #060810;
+    --text: #E8E5DF;
+    --muted: #A29E97;
+    --faint: rgba(232, 229, 223, 0.55);
+    --accent: #D8C8C0;
+    --glass: rgba(16, 18, 24, 0.6);
+    --line: rgba(210, 190, 180, 0.13);
+    --line-strong: rgba(216, 200, 192, 0.38);
+    --gutter-l: max(16px, env(safe-area-inset-left, 0px));
+    --gutter-r: max(16px, env(safe-area-inset-right, 0px));
+  }
+  * { box-sizing: border-box; min-width: 0; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+    font: 400 14px/1.45 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  #stage canvas { position: fixed; inset: 0; display: block; touch-action: none; cursor: grab; }
+  #stage canvas:active { cursor: grabbing; }
+
+  .panel {
+    position: fixed; z-index: 10; top: calc(16px + env(safe-area-inset-top, 0px)); right: var(--gutter-r);
+    width: 316px; max-height: calc(100% - 32px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    overflow-y: auto; padding: 18px 18px 14px; background: var(--glass);
+    border: 1px solid var(--line); border-radius: 14px; scrollbar-width: thin;
+    -webkit-backdrop-filter: blur(16px) saturate(120%); backdrop-filter: blur(16px) saturate(120%);
+  }
+  .panel h1 { margin: 0; font-size: 17px; font-weight: 400; }
+  .lead { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+  .group { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .group h2 { margin: 0 0 10px; font-size: 13px; font-weight: 500; color: var(--accent); }
+
+  button {
+    font: inherit; color: var(--muted); background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; cursor: pointer;
+    transition: background .15s, border-color .15s, color .15s;
+  }
+  button:hover { color: var(--text); border-color: var(--line-strong); }
+  button[aria-pressed="true"] { color: var(--text); background: rgba(216, 200, 192, 0.13); border-color: var(--line-strong); }
+  .presets { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+
+  .irk-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+  .irk-value { font-size: 38px; font-weight: 300; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .irk-band { color: var(--text); font-size: 13px; text-align: right; line-height: 1.3; }
+  .irk-range { width: 100%; margin: 12px 0 0; accent-color: var(--accent); }
+  .strip { position: relative; height: 12px; margin: 10px 0 4px; border-radius: 6px; }
+  .strip i { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--text); box-shadow: 0 0 0 1px rgba(6, 8, 16, 0.7); }
+  .ticks { display: flex; justify-content: space-between; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .swatches { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin: 12px 0 10px; }
+  .swatches button { display: grid; gap: 4px; padding: 0 0 4px; border-radius: 7px; overflow: hidden; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .swatches span { display: block; height: 18px; }
+  .row { display: flex; gap: 8px; }
+  .row button { flex: 1; }
+  .note { margin: 10px 0 0; color: var(--muted); font-size: 12.5px; }
+
+  .slider { display: grid; grid-template-columns: 1fr auto; align-items: baseline; column-gap: 8px; margin: 0 0 8px; font-size: 13px; color: var(--muted); }
+  .slider output { color: var(--text); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .slider input { grid-column: 1 / -1; width: 100%; margin: 3px 0 0; accent-color: var(--accent); }
+  .toggle { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 10px; font-size: 13px; cursor: pointer; }
+  .toggle input { flex: none; width: 15px; height: 15px; margin: 2px 0 0; accent-color: var(--accent); }
+  .toggle small { display: block; margin-top: 2px; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+  .wide { width: 100%; margin-top: 4px; }
+  .meta { margin: 12px 0 0; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+
+  .hint { position: fixed; z-index: 5; left: calc(var(--gutter-l) + 2px); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); max-width: 380px; margin: 0; color: var(--faint); font-size: 13px; pointer-events: none; }
+  .mbar { display: none; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  @media (max-width: 700px) {
+    .panel { display: none; top: auto; left: var(--gutter-l); right: var(--gutter-r); bottom: calc(122px + env(safe-area-inset-bottom, 0px)); width: auto; max-height: 52vh; }
+    .panel.open { display: block; }
+    .hint { top: calc(12px + env(safe-area-inset-top, 0px)); bottom: auto; right: var(--gutter-r); max-width: none; }
+    .mbar {
+      display: block; position: fixed; z-index: 11; left: var(--gutter-l); right: var(--gutter-r);
+      bottom: calc(12px + env(safe-area-inset-bottom, 0px)); padding: 10px 12px 8px; background: var(--glass);
+      border: 1px solid var(--line); border-radius: 12px;
+      -webkit-backdrop-filter: blur(16px) saturate(120%); backdrop-filter: blur(16px) saturate(120%);
+    }
+    .mbar-row { display: flex; align-items: center; gap: 10px; }
+    .mbar-label { flex: 1; display: flex; align-items: baseline; gap: 8px; overflow: hidden; white-space: nowrap; }
+    .mbar-label strong { font-size: 22px; font-weight: 300; font-variant-numeric: tabular-nums; }
+    .mbar-label small { overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 13px; }
+    .mbar input { width: 100%; margin: 8px 0 2px; accent-color: var(--accent); }
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="stage"></div>
+
+<aside class="panel" id="panel" aria-label="Настройки стенда">
+  <h1>Стенд плазмы</h1>
+  <p class="lead">Черновик. Сфера с лендинга внутри 3D-сцены: её можно вращать и приближать. Цвет показывает ИРК: уголь, графит, серебро, бордовый, медь, янтарь, холодный белый.</p>
+
+  <section class="group">
+    <h2>Индекс развития, ИРК</h2>
+    <div class="irk-head">
+      <span class="irk-value" id="irk-value">75</span>
+      <span class="irk-band" id="irk-band">Янтарный</span>
+    </div>
+    <input class="irk-range" id="irk-range" type="range" min="0" max="100" step="1" value="75" aria-label="ИРК">
+    <div class="strip" id="strip"><i id="strip-mark"></i></div>
+    <div class="ticks"><span>0</span><span>20</span><span>40</span><span>60</span><span>80</span><span>100</span></div>
+    <div class="swatches" id="swatches" aria-label="Быстрый выбор ИРК от 40 до 95"></div>
+    <div class="row">
+      <button type="button" id="sweep">Прогнать шкалу 0–100</button>
+    </div>
+    <label class="toggle" style="margin-top: 12px"><input type="checkbox" id="palette" checked><span>Цвет по ИРК<small>Выключите, чтобы увидеть исходные цвета сферы с лендинга.</small></span></label>
+    <p class="note">Первая треть шкалы остывшая: уголь, графит, серебро. Дальше короткий накал (бордовый и медь), янтарь и ровный переход к холодному белому. Цвета предварительные, между опорными точками плавный переход.</p>
+  </section>
+
+  <section class="group">
+    <h2>Характер сферы</h2>
+    <div class="presets" id="presets"></div>
+  </section>
+
+  <section class="group">
+    <h2>Сфера</h2>
+    <div id="sliders-sphere"></div>
+  </section>
+
+  <section class="group">
+    <h2>Туман</h2>
+    <div id="sliders-fog"></div>
+  </section>
+
+  <section class="group">
+    <h2>Вид</h2>
+    <label class="toggle"><input type="checkbox" id="auto" checked><span>Автоповорот</span></label>
+    <label class="toggle"><input type="checkbox" id="depth" checked><span>Настоящая глубина<small>Внутренний слой лежит на задней стенке шара и при вращении идёт навстречу лицевому. Выключите, чтобы сравнить с лендингом.</small></span></label>
+    <label class="toggle"><input type="checkbox" id="light" checked><span>Свет следует за курсором</span></label>
+    <button class="wide" id="reset" type="button">Вернуть исходный вид</button>
+  </section>
+
+  <p class="meta" id="meta">Запуск…</p>
+</aside>
+
+<div class="mbar" id="mbar">
+  <div class="mbar-row">
+    <span class="mbar-label">ИРК <strong id="m-value">75</strong> <small id="m-band">Янтарный</small></span>
+    <button type="button" id="panel-toggle" aria-controls="panel" aria-expanded="false">Настройки</button>
+  </div>
+  <input type="range" id="m-range" min="0" max="100" step="1" value="75" aria-label="ИРК">
+</div>
+<p class="hint">Тяните, чтобы вращать. Колесо или два пальца приближают. Двойной клик возвращает исходный вид.</p>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/*
+ * Черновой стенд (спайк). Идея: сфера — «импостор». Шейдер рисует её на
+ * полноэкранном треугольнике, пуская луч из камеры в каждый пиксель и
+ * пересекая его с математической сферой. Узор поверхности берётся в точке
+ * пересечения в координатах мира, поэтому при вращении камеры OrbitControls
+ * видна другая сторона шара — как у настоящего 3D-объекта. Освещение и вся
+ * остальная математика взяты из SPHERE_FRAG и FOG_FRAG в Landing/main.js;
+ * цвета сферы приходят из палитры ИРК.
+ */
+
+if (THREE.ColorManagement) THREE.ColorManagement.enabled = false;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const $ = (id) => document.getElementById(id);
+const metaEl = $('meta');
+
+// Характеры из Landing/main.js (KINDS) плюс плотность и просвет тумана (air).
+const PRESETS = {
+  source: { label: 'Источник',     turb: 0.95, glass: 0.75, glow: 1.25, pulse: 0.5, focus: 1,    spin: 0.2,  boil: 0.2,  flow: 0.8, swirl: 1.0, density: 0.7,  clear: 1   },
+  pearl:  { label: 'Жемчужина',    turb: 0.8,  glass: 0.24, glow: 1.0,  pulse: 0.6, focus: 1,    spin: 0.14, boil: 0.15, flow: 1.0, swirl: 0.6, density: 0.8,  clear: 0.5 },
+  lens:   { label: 'Линза',        turb: 1.0,  glass: 1.0,  glow: 1.15, pulse: 0.3, focus: 1,    spin: 0.17, boil: 0.4,  flow: 0.9, swirl: 1.1, density: 0.75, clear: 0.7 },
+  factor: { label: 'Беспокойство', turb: 1.35, glass: 0.4,  glow: 0.85, pulse: 0.8, focus: 0.55, spin: 0.62, boil: 1.0,  flow: 2.1, swirl: 1.5, density: 1.05, clear: 0.3 },
+};
+const SPHERE_SLIDERS = [
+  ['turb', 'Видимость слоёв', 0, 1.6],
+  ['glass', 'Стекло', 0, 1],
+  ['glow', 'Сила света', 0, 1.6],
+  ['pulse', 'Дыхание ядра', 0, 1.2],
+  ['focus', 'Резкость края', 0.2, 1],
+  ['spin', 'Скорость потоков', 0, 1],
+  ['boil', 'Кипение', 0, 1.2],
+];
+const FOG_SLIDERS = [
+  ['density', 'Плотность', 0, 1.4],
+  ['clear', 'Просвет вокруг сферы', 0, 1],
+  ['swirl', 'Закрутка', 0, 1.6],
+  ['flow', 'Течение', 0, 2.4],
+];
+const KEYS = [...SPHERE_SLIDERS, ...FOG_SLIDERS].map((s) => s[0]);
+const target = { ...PRESETS.source };
+const look = { ...PRESETS.source };
+
+// ---------------------------------------------------------------- палитра ИРК
+
+// Опорные точки шкалы: ИРК, ключевой цвет в OKLCH (L, C, h°) и «энергия» свечения.
+// Фазы примерно равной длины: остывшие уголь, графит и серебро; серебро теплеет и
+// переходит в короткий накал (бордовый, медь); янтарь; ровный переход к холодному белому.
+// Энергия свечения растёт монотонно; светлота — почти везде (на переходе серебро →
+// бордовый она держится на месте, меняется тон).
+const PALETTE = [
+  [0,   0.20, 0.003, 260, 0.12],
+  [12,  0.25, 0.006, 255, 0.18],
+  [24,  0.33, 0.010, 250, 0.26],
+  [38,  0.46, 0.016, 248, 0.37],
+  [42,  0.45, 0.045, 32,  0.41],
+  [47,  0.44, 0.120, 18,  0.45],
+  [57,  0.56, 0.140, 42,  0.55],
+  [66,  0.68, 0.135, 60,  0.64],
+  [75,  0.77, 0.125, 72,  0.73],
+  [82,  0.82, 0.085, 78,  0.80],
+  [88,  0.86, 0.040, 85,  0.87],
+  [94,  0.89, 0.040, 245, 0.94],
+  [100, 0.92, 0.040, 245, 1.00],
+];
+const BANDS = [
+  [12, 'Угольный'], [24, 'Графитовый'], [40, 'Серебристый'], [52, 'Бордовый'], [62, 'Медный'],
+  [78, 'Янтарный'], [90, 'Янтарь светлеет до белого'], [100, 'Холодный белый'],
+];
+// Роли цветов сферы: множитель светлоты, насыщенность для холодных и тёплых тонов,
+// сдвиг тона для тёплых (°) и предел светлоты. Множители сняты со сферы лендинга,
+// поэтому любой цвет шкалы ложится на её освещение. У тёплых цветов светлые места
+// желтее, тени малиновее — как у раскалённого металла.
+const ROLES = {
+  deep: [0.570, 1.015, 1.0, -6], mid: [1, 1, 1, 0], pale: [1.315, 0.378, 0.9, 16],
+  glassDark: [0.310, 0.583, 0.583, 0], glassLight: [0.981, 1.24, 1.24, 6], glassGlow: [1.350, 0.269, 0.7, 26],
+  core: [1.412, 0.30, 0.75, 30, 0.995], rim: [1.147, 1.17, 1.17, 6], through: [1.255, 0.69, 0.69, 14],
+  veil: [0.958, 0.824, 0.824, 0], atm: [1.233, 0.783, 0.783, 10], fogLight: [1.270, 0.616, 0.616, 16],
+  cloud: [0.62, 0.12, 0.7, 4, 0.6],
+};
+// Исходные цвета сферы лендинга — режим «цвет по ИРК» выключен.
+const LANDING = {
+  deep: [0.19, 0.28, 0.46], mid: [0.50, 0.64, 0.83], pale: [0.85, 0.92, 0.99], glassDark: [0.06, 0.10, 0.19],
+  glassLight: [0.46, 0.62, 0.86], glassGlow: [0.9, 0.95, 1.0], core: [1, 1, 1], rim: [0.60, 0.77, 1.0],
+  through: [0.75, 0.87, 1.0], veil: [0.50, 0.60, 0.76], atm: [0.72, 0.85, 1.0], fogLight: [0.78, 0.88, 1.0],
+  cloud: [0.30, 0.32, 0.34],
+};
+
+const toLin = (c) => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
+function oklabToLinear(L, a, b) {
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.2914855480 * b) ** 3;
+  return [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
+  ];
+}
+// OKLCH → sRGB; если цвет за пределами охвата, насыщенность уменьшается, тон и светлота сохраняются.
+function lchToRgb(L, C, h) {
+  const inGamut = (c) => {
+    const v = oklabToLinear(L, c * Math.cos(h), c * Math.sin(h));
+    return v.every((x) => x >= -1e-4 && x <= 1 + 1e-4) ? v : null;
+  };
+  let lin = inGamut(C);
+  if (!lin) {
+    let lo = 0, hi = C;
+    for (let i = 0; i < 14; i++) { const mid = (lo + hi) / 2; if (inGamut(mid)) lo = mid; else hi = mid; }
+    lin = inGamut(lo) || [L, L, L];
+  }
+  return lin.map((x) => toLin(Math.min(1, Math.max(0, x))));
+}
+function paletteKey(v) {
+  let i = 0;
+  while (i < PALETTE.length - 2 && v > PALETTE[i + 1][0]) i++;
+  const [v0, L0, C0, h0, e0] = PALETTE[i];
+  const [v1, L1, C1, h1, e1] = PALETTE[i + 1];
+  const t = Math.min(1, Math.max(0, (v - v0) / (v1 - v0)));
+  const r0 = (h0 * Math.PI) / 180, r1 = (h1 * Math.PI) / 180;
+  const a = C0 * Math.cos(r0) + (C1 * Math.cos(r1) - C0 * Math.cos(r0)) * t;
+  const b = C0 * Math.sin(r0) + (C1 * Math.sin(r1) - C0 * Math.sin(r0)) * t;
+  return { L: L0 + (L1 - L0) * t, C: Math.hypot(a, b), h: Math.atan2(b, a), e: e0 + (e1 - e0) * t };
+}
+function paletteColors(v) {
+  const k = paletteKey(v);
+  // Насколько цвет тёплый и насыщенный: 0 — серые и холодные, 1 — бордовый, медь, янтарь
+  const warm = Math.min(1, Math.max(0, Math.cos(k.h - Math.PI / 4) * 1.6)) * Math.min(1, Math.max(0, (k.C - 0.01) / 0.06));
+  const out = {};
+  for (const [role, [rl, cCold, cWarm, dh, lMax = 0.985]] of Object.entries(ROLES)) {
+    const c = k.C * (cCold + (cWarm - cCold) * warm);
+    out[role] = lchToRgb(Math.min(k.L * rl, lMax), c, k.h + ((dh * Math.PI) / 180) * warm);
+  }
+  out.energy = k.e;
+  return out;
+}
+const hex = (rgb) => '#' + rgb.map((x) => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
+const bandOf = (v) => BANDS.find(([hi]) => v <= hi)[1];
+
+// ---------------------------------------------------------------- шейдеры
+
+const NOISE = /* glsl */ `
+  float hash(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+  float vnoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+  }
+  float fbm(vec2 p) {
+    float a = 0.5, s = 0.0;
+    for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = p * 2.03 + vec2(17.1, 9.2); a *= 0.5; }
+    return s;
+  }
+  mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+  float nearFog(vec2 p, float t, float scroll, float unit) {
+    vec2 q = (p + vec2(0.0, scroll * 0.5)) / unit;
+    return smoothstep(0.42, 0.9, fbm(q * 2.4 + vec2(t * 0.06, -t * 0.022)));
+  }
+`;
+
+const SCREEN_VERT = /* glsl */ `
+  varying vec2 vUv;
+  void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }
+`;
+
+// Туман лендинга. Отличия: uOrbit — сдвиг от вращения камеры (дальние слои уходят
+// против движения камеры, ближний идёт вместе с лицевой стороной); uLightCol — цвет света сферы.
+const FOG_FRAG = /* glsl */ `
+  varying vec2 vUv;
+  uniform vec2 uRes;
+  uniform float uTime, uScroll, uUnit, uDensity, uClear, uFocus, uGlow, uBoil, uSwirl, uSpin;
+  uniform vec3 uSphere, uLightCol;
+  uniform vec2 uShift, uOrbit;
+  uniform vec3 uWave;
+  ${NOISE}
+  float midLayer(vec2 q, float t, float far, vec2 boil) {
+    return fbm(q * 1.7 + vec2(-t * 0.04, t * 0.016) + far * 0.6 + boil);
+  }
+  void main() {
+    vec2 p = vec2(vUv.x, 1.0 - vUv.y) * uRes;
+    vec2 pp = p + uShift + uOrbit;
+    vec2 pn = p + uShift - uOrbit * 0.9;
+    float t = uTime;
+
+    vec2 sv = p - uSphere.xy;
+    float R = max(uSphere.z, 1.0);
+    float dist = length(sv) / R;
+
+    vec2 qf = (pp * 0.6 + vec2(0.0, uScroll * 0.10)) / uUnit;
+    float far = fbm(qf * 0.9 + vec2(t * 0.018, 0.0));
+
+    vec2 c = uSphere.xy + uShift + uOrbit;
+    float w = uSwirl / (1.0 + dist * dist * 0.05);
+    float ph = fract(t * 0.07);
+    float ph2 = fract(ph + 0.5);
+    vec2 q1 = (c + rot(w * (ph - 0.5)) * (pp - c)) * 0.8;
+    vec2 q2 = (c + rot(w * (ph2 - 0.5)) * (pp - c)) * 0.8;
+    vec2 drift = vec2(0.0, uScroll * 0.25) / uUnit;
+    vec2 bq = pp / uUnit * 1.1;
+    vec2 boil = uBoil * 0.55 * (vec2(vnoise(bq + vec2(0.0, t * 0.17)), vnoise(bq + vec2(7.3, -t * 0.14))) - 0.5);
+    float mid = mix(midLayer(q1 / uUnit + drift, t, far, boil), midLayer(q2 / uUnit + drift + 3.7, t, far, boil), abs(ph * 2.0 - 1.0));
+    float near = nearFog(pn, t, uScroll, uUnit);
+
+    float body = smoothstep(0.32, 0.74, far * 0.55 + mid * 0.45);
+    float y = p.y / uRes.y;
+    float dens = (0.16 + body * 0.8 + near * 0.5) * uDensity * mix(0.7, 1.25, y * y);
+    dens *= mix(1.0, smoothstep(0.9, 3.4, dist), uClear);
+    dens = min(dens, 1.2);
+
+    vec3 col = vec3(0.0235, 0.0314, 0.051);
+    col += vec3(0.135, 0.180, 0.265) * dens;
+
+    vec2 dir = sv / max(length(sv), 1.0);
+    float rays = smoothstep(0.25, 0.85, fbm(rot(uSpin * 0.35) * dir * 2.6 + vec2(t * 0.02, -t * 0.012)));
+    rays = mix(0.5, rays, smoothstep(0.6, 2.6, dist));
+    float fall = 1.0 / (1.0 + dist * dist * 0.5);
+    float halo = exp(-max(dist - 1.0, 0.0) * 2.4);
+    float core = exp(-dist * dist * 1.25) * (1.0 - uFocus) * (1.0 - 0.42 * near);
+    float lit = fall * (0.05 + dens * 0.30) * (0.5 + 1.0 * rays)
+              + halo * 0.30 * uFocus * (0.65 + 0.35 * rays)
+              + core * 0.85;
+    col += uLightCol * uGlow * lit;
+
+    float ring = exp(-pow((length(sv) - uWave.x) / max(uWave.y, 1.0), 2.0)) * uWave.z;
+    col += uLightCol * ring * (0.05 + dens * 0.32);
+
+    vec2 cc = vUv - 0.5;
+    col *= 1.0 - dot(cc, cc) * 0.5;
+    col += (hash(gl_FragCoord.xy + fract(t) * 61.0) - 0.5) / 255.0 * 1.6;
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+const COPY_FRAG = /* glsl */ `
+  varying vec2 vUv;
+  uniform sampler2D uTex;
+  void main() { gl_FragColor = texture2D(uTex, vUv); }
+`;
+
+// Сфера лендинга как импостор: нормаль, глубина и узор считаются из настоящего
+// пересечения луча камеры со сферой, освещение — как на лендинге (свет привязан к зрителю).
+// Цвета — из палитры ИРК; uEnergy (0..1) управляет силой ядра, кромки и свечения.
+const SPHERE_FRAG = /* glsl */ `
+  varying vec2 vUv;
+  uniform vec2 uRes, uLight, uShift, uOrbit;
+  uniform float uDpr, uBufH, uTanHalf, uAspect, uR;
+  uniform vec3 uCamPos, uCamRight, uCamUp, uCamBack;
+  uniform float uTime, uUnit, uDensity, uClock, uSpin, uBoil, uFocus, uTurb, uGlass, uPulse, uAlpha, uDepth, uEnergy;
+  uniform vec3 uDeep, uMid, uPale, uGlassDark, uGlassLight, uGlassGlow, uCore, uRim, uThrough, uVeil, uAtm, uCloud;
+  ${NOISE}
+  float hash3(vec3 p) {
+    p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419));
+    p *= 17.0;
+    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+  }
+  float vnoise3(vec3 p) {
+    vec3 i = floor(p), f = fract(p);
+    vec3 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(hash3(i), hash3(i + vec3(1.0, 0.0, 0.0)), u.x),
+                   mix(hash3(i + vec3(0.0, 1.0, 0.0)), hash3(i + vec3(1.0, 1.0, 0.0)), u.x), u.y),
+               mix(mix(hash3(i + vec3(0.0, 0.0, 1.0)), hash3(i + vec3(1.0, 0.0, 1.0)), u.x),
+                   mix(hash3(i + vec3(0.0, 1.0, 1.0)), hash3(i + vec3(1.0, 1.0, 1.0)), u.x), u.y), u.z);
+  }
+  float fbm3(vec3 p) {
+    float a = 0.5, s = 0.0;
+    for (int i = 0; i < 3; i++) { s += a * vnoise3(p); p = p * 2.03 + vec3(17.1, 9.2, 3.7); a *= 0.5; }
+    return s / 0.875;
+  }
+  void main() {
+    // Луч из камеры через пиксель; сфера радиуса uR в начале координат
+    vec2 ndc = vUv * 2.0 - 1.0;
+    vec3 rd = normalize(-uCamBack + ndc.x * uTanHalf * uAspect * uCamRight + ndc.y * uTanHalf * uCamUp);
+    float tca = dot(-uCamPos, rd);
+    vec3 q = uCamPos + rd * tca;              // ближайшая к центру точка луча
+    float dist = length(q);
+    float r = dist / uR;                      // 1 — силуэт, как r на лендинге
+    if (r > 1.7 || tca <= 0.0) { gl_FragColor = vec4(0.0); return; }
+    float thc = sqrt(max(uR * uR - dist * dist, 0.0));
+    vec3 rim = q / max(dist, 1e-5);
+    vec3 N  = r < 1.0 ? (uCamPos + rd * (tca - thc)) / uR : rim;   // лицевая сторона, мир
+    vec3 Nb = r < 1.0 ? (uCamPos + rd * (tca + thc)) / uR : rim;   // задняя стенка, мир
+    // Нормаль в осях лендинга: x вправо, y вниз, z к зрителю
+    vec3 n = normalize(vec3(dot(N, uCamRight), -dot(N, uCamUp), max(dot(N, -rd), 0.0) + 0.0001));
+    float z = n.z;
+    vec2 uv = length(n.xy) > 1e-5 ? normalize(n.xy) * r : vec2(0.0);
+
+    float soft = mix(0.5, 0.012, uFocus);
+    float mask = 1.0 - smoothstep(1.0 - soft, 1.0 + soft * 0.3, r);
+
+    vec3 L = normalize(vec3(-0.50 + uLight.x, -0.62 + uLight.y, 0.62));
+    float ndl = dot(n, L);
+    float wrap = clamp((ndl + 0.45) / 1.45, 0.0, 1.0);
+
+    // Поверхность: шум в точке на шаре в координатах мира — при вращении камеры
+    // видна другая сторона. Собственное течение — вращение вокруг наклонной оси.
+    vec3 s1 = N;
+    s1.xy = rot(0.42) * s1.xy;
+    s1.xz = rot(uSpin) * s1.xz;
+    vec3 seethe = uBoil * 0.24 * vec3(sin(uClock * 0.9 + s1.y * 4.0), sin(uClock * 0.7 + s1.z * 4.0 + 1.7), sin(uClock * 0.8 + s1.x * 4.0 + 3.1));
+    float c1 = fbm3(s1 * vec3(1.5, 2.7, 1.5) + seethe);
+
+    // Глубина. Настоящая: слой на задней стенке шара (мир) — при вращении он идёт
+    // навстречу лицевому. Как на лендинге: увеличенная «шапка», привязанная к экрану.
+    vec3 s2;
+    float k2;
+    if (uDepth > 0.5) {
+      s2 = Nb;
+      k2 = 1.55;
+    } else {
+      vec2 iu = uv * 0.62;
+      s2 = vec3(iu, sqrt(max(1.0 - dot(iu, iu), 0.0)));
+      k2 = 2.5;
+    }
+    s2.xy = rot(-0.7) * s2.xy;
+    s2.xz = rot(-uSpin * 0.62 + 1.3) * s2.xz;
+    float c2 = fbm3(s2 * k2 + 7.3 + seethe * 1.5);
+    float clouds = (c1 - 0.5) * 1.15 + (c2 - 0.5) * 0.8;
+
+    vec3 col = mix(uDeep, uMid, smoothstep(0.0, 0.55, wrap));
+    col = mix(col, uPale, smoothstep(0.42, 0.96, wrap));
+    col += clouds * uTurb * uCloud * (0.35 + wrap);
+
+    float fil = smoothstep(-0.22, 0.42, clouds);
+    vec3 glass = mix(uGlassDark, uGlassLight, fil * (0.55 + 0.45 * wrap));
+    glass += uGlassGlow * exp(-dot(uv, uv) * 5.5) * 0.75 * (0.3 + 0.7 * uEnergy);
+    col = mix(col, glass, uGlass * 0.62);
+
+    float breath = 1.0 + sin(uClock * 0.9) * 0.11 * uPulse;
+    vec2 cu = uv - L.xy * 0.28;
+    float core = exp(-dot(cu, cu) * mix(3.0, 4.6, uGlass)) * breath;
+    col = mix(col, uCore, clamp(core * mix(0.8, 0.5, uGlass) * (0.3 + 0.7 * uEnergy), 0.0, 1.0));
+
+    col *= mix(0.70, 1.0, smoothstep(-0.55, 0.35, ndl));
+    float fres = pow(1.0 - z, 2.6);
+    col += uRim * fres * (0.26 + 0.5 * uGlass) * (0.5 + 0.5 * wrap) * (0.9 + 0.1 * breath) * (0.35 + 0.65 * uEnergy);
+    float through = pow(max(dot(n.xy, -L.xy), 0.0), 3.0) * fres;
+    col += uThrough * through * uGlass * 0.9 * uEnergy;
+    vec3 hv = normalize(L + vec3(0.0, 0.0, 1.0));
+    col += pow(max(dot(n, hv), 0.0), 56.0) * 0.32 * (0.5 + 0.5 * uEnergy);
+
+    // Ближний слой тумана проходит поверх сферы
+    vec2 screen = vec2(gl_FragCoord.x, uBufH - gl_FragCoord.y) / uDpr + uShift - uOrbit * 0.9;
+    float veil = nearFog(screen, uTime, 0.0, uUnit) * uDensity;
+    col = mix(col, uVeil * (0.6 + 0.4 * wrap), veil * 0.34);
+
+    // Тонкая атмосфера сразу за краем
+    float atm = exp(-max(r - 1.0, 0.0) * 16.0) * 0.55 * uFocus * (0.4 + 0.6 * uEnergy);
+    float a = mask + atm * (1.0 - mask);
+    vec3 outc = col * mask + uAtm * atm * (1.0 - mask);
+    gl_FragColor = vec4(outc, a) * uAlpha;
+  }
+`;
+
+// ---------------------------------------------------------------- сцена
+
+const R = 1.4; // радиус сферы в мире — как в PlasmaSphere.tsx
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' });
+} catch (err) {
+  metaEl.textContent = 'WebGL недоступен, сфере не на чем рисоваться.';
+  throw err;
+}
+if ('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.LinearSRGBColorSpace; // цвета палитры — без пересчёта
+renderer.setClearColor(0x060810, 1);
+$('stage').appendChild(renderer.domElement);
+renderer.domElement.addEventListener('webglcontextlost', (e) => e.preventDefault());
+renderer.domElement.addEventListener('webglcontextrestored', () => location.reload());
+
+// Камера и управление — те же, что в PlasmaSphere.tsx; полярный угол открыт шире,
+// чтобы было видно: импостор держит любой ракурс.
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(3, 1.5, 5);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.07;
+controls.rotateSpeed = 0.7;
+controls.zoomSpeed = 0.8;
+controls.enablePan = false;
+controls.minDistance = 2.4;
+controls.maxDistance = 18;
+controls.minPolarAngle = 0.08;
+controls.maxPolarAngle = Math.PI - 0.08;
+controls.update();
+controls.saveState();
+// Автоповорот свой, а не встроенный: скорость не зависит от частоты кадров и версии three.js
+const AUTO_RATE = ((Math.PI * 2) / 60) * 0.8; // как autoRotateSpeed = 0.8 в PlasmaSphere.tsx
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+let autoRotate = !reduceMotion, dragging = false;
+controls.addEventListener('start', () => { dragging = true; });
+controls.addEventListener('end', () => { dragging = false; });
+
+const tri = new THREE.BufferGeometry();
+tri.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+const screenCam = new THREE.Camera();
+function pass(fragmentShader, uniforms, extra = {}) {
+  const material = new THREE.ShaderMaterial({ vertexShader: SCREEN_VERT, fragmentShader, uniforms, depthTest: false, depthWrite: false, ...extra });
+  const mesh = new THREE.Mesh(tri, material);
+  mesh.frustumCulled = false;
+  return mesh;
+}
+const v2 = () => ({ value: new THREE.Vector2() });
+const v3 = () => ({ value: new THREE.Vector3() });
+const f = (value) => ({ value });
+
+// Туман — в треть разрешения, как на лендинге: он размыт, разницы не видно
+const fogRT = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false, stencilBuffer: false });
+const fogU = {
+  uRes: v2(), uTime: f(0), uScroll: f(0), uUnit: f(800), uDensity: f(0.7), uClear: f(1),
+  uSphere: v3(), uLightCol: v3(), uFocus: f(1), uGlow: f(1), uShift: v2(), uOrbit: v2(), uBoil: f(0),
+  uSwirl: f(1), uSpin: f(0), uWave: { value: new THREE.Vector3(0, 1, 0) },
+};
+const fogScene = new THREE.Scene();
+fogScene.add(pass(FOG_FRAG, fogU));
+
+const sphU = {
+  uRes: v2(), uLight: v2(), uShift: v2(), uOrbit: v2(),
+  uDpr: f(1), uBufH: f(1), uTanHalf: f(1), uAspect: f(1), uR: f(R),
+  uCamPos: v3(), uCamRight: v3(), uCamUp: v3(), uCamBack: v3(),
+  uTime: f(0), uUnit: f(800), uDensity: f(0.7), uClock: f(0), uSpin: f(0), uBoil: f(0),
+  uFocus: f(1), uTurb: f(1), uGlass: f(0.5), uPulse: f(0.5), uAlpha: f(1), uDepth: f(1), uEnergy: f(1),
+  uDeep: v3(), uMid: v3(), uPale: v3(), uGlassDark: v3(), uGlassLight: v3(), uGlassGlow: v3(),
+  uCore: v3(), uRim: v3(), uThrough: v3(), uVeil: v3(), uAtm: v3(), uCloud: v3(),
+};
+const mainScene = new THREE.Scene();
+const bg = pass(COPY_FRAG, { uTex: { value: fogRT.texture } });
+const sphere = pass(SPHERE_FRAG, sphU, { transparent: true, premultipliedAlpha: true, blending: THREE.NormalBlending });
+bg.renderOrder = 0;
+sphere.renderOrder = 1;
+mainScene.add(bg, sphere);
+
+// Ступени качества, как в продукте: при долгих кадрах снижаем плотность пикселей
+const maxPr = Math.min(devicePixelRatio || 1, 2);
+const prSteps = [maxPr, 1.5, 1.25, 1, 0.75].filter((s, i) => i === 0 || s < maxPr - 0.01);
+let prIdx = 0;
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setPixelRatio(prSteps[prIdx]);
+  renderer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  const px = w < 700 ? 2.5 : 3;
+  fogRT.setSize(Math.ceil(w / px), Math.ceil(h / px));
+}
+resize();
+addEventListener('resize', resize);
+
+// ---------------------------------------------------------------- ИРК и цвет
+
+let irkTarget = 75, irk = 75, energy = 1, paletteOn = true, appliedIrk = -1, sweeping = false;
+const ucase = (s) => 'u' + s[0].toUpperCase() + s.slice(1);
+function applyPalette(v) {
+  const cols = paletteOn ? paletteColors(v) : LANDING;
+  for (const role of Object.keys(LANDING)) {
+    if (role === 'fogLight') fogU.uLightCol.value.set(...cols.fogLight);
+    else sphU[ucase(role)].value.set(...cols[role]);
+  }
+  energy = paletteOn ? cols.energy : 1;
+  sphU.uEnergy.value = energy;
+  appliedIrk = v;
+}
+applyPalette(irk);
+
+// ---------------------------------------------------------------- движение
+
+const pointer = { x: 0, y: 0, tx: 0, ty: 0 };
+addEventListener('pointermove', (e) => {
+  if (e.pointerType !== 'mouse') return;
+  pointer.tx = e.clientX / innerWidth - 0.5;
+  pointer.ty = e.clientY / innerHeight - 0.5;
+}, { passive: true });
+
+let clock = 12, fogT = 12, spin = 0, bump = 0, lightOn = true;
+const wave = { t: -100, amp: 0 };
+function pulse(strength) { wave.t = clock; wave.amp = strength; bump = Math.max(bump, strength); }
+
+let lastAz = controls.getAzimuthalAngle(), azTotal = 0;
+const pol0 = controls.getPolarAngle();
+let last = performance.now(), frames = 0, acc = 0, samples = 0, fpsT = 0, fpsN = 0;
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+  const slow = reduceMotion ? 0.35 : 1;
+  clock += dt * slow;
+
+  const ease = 1 - Math.exp(-dt / 0.3);
+  for (const k of KEYS) look[k] += (target[k] - look[k]) * ease;
+  pointer.x += (pointer.tx - pointer.x) * 0.04;
+  pointer.y += (pointer.ty - pointer.y) * 0.04;
+  bump *= Math.exp(-dt / 0.55);
+  spin += dt * slow * (look.spin + bump * 1.5);
+  fogT += dt * slow * (look.flow + bump * 0.6);
+
+  // Прогон шкалы: 4 пункта в секунду, цвет догоняет плавно, без ступенек
+  if (sweeping) {
+    const next = Math.min(100, irkTarget + dt * 4);
+    if (Math.round(next) !== Math.round(irkTarget)) showIrk(Math.round(next));
+    irkTarget = next;
+    if (irkTarget >= 100) stopSweep();
+  }
+  irk += (irkTarget - irk) * (1 - Math.exp(-dt / 0.35));
+  if (Math.abs(irk - appliedIrk) > 0.02) applyPalette(irk);
+
+  if (autoRotate && !dragging) camera.position.applyAxisAngle(Y_AXIS, -AUTO_RATE * dt);
+  controls.update();
+  camera.updateMatrixWorld();
+
+  // Накопленный азимут без скачка на ±π — от него едут слои тумана
+  const az = controls.getAzimuthalAngle();
+  let dAz = az - lastAz;
+  if (dAz > Math.PI) dAz -= Math.PI * 2;
+  if (dAz < -Math.PI) dAz += Math.PI * 2;
+  azTotal += dAz;
+  lastAz = az;
+  const pol = controls.getPolarAngle();
+
+  const w = innerWidth, h = innerHeight;
+  const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const fpx = (h / 2) / tanHalf;
+  const dist = camera.position.length();
+  const rb = R * (1 + Math.sin(clock * 0.9) * 0.014 * look.pulse + bump * 0.05);
+  const rpx = fpx * Math.tan(Math.asin(Math.min(rb / dist, 0.999)));
+  const unit = THREE.MathUtils.clamp(Math.min(w, h) * 1.1, 520, 1100);
+  const shiftX = pointer.x * 18, shiftY = pointer.y * 12;
+  const orbitX = -azTotal * fpx * 0.5, orbitY = (pol0 - pol) * fpx * 0.5;
+  const age = clock - wave.t;
+  const waveAmp = age < 3.2 ? wave.amp * Math.exp(-age * 1.5) : 0;
+
+  fogU.uRes.value.set(w, h);
+  fogU.uTime.value = fogT;
+  fogU.uUnit.value = unit;
+  fogU.uDensity.value = look.density;
+  fogU.uClear.value = look.clear;
+  fogU.uSphere.value.set(w / 2, h / 2, rpx);
+  fogU.uFocus.value = look.focus;
+  fogU.uGlow.value = look.glow * (1 + bump * 0.45) * (0.3 + 0.7 * energy);
+  fogU.uShift.value.set(shiftX, shiftY);
+  fogU.uOrbit.value.set(orbitX, orbitY);
+  fogU.uBoil.value = look.boil;
+  fogU.uSwirl.value = look.swirl;
+  fogU.uSpin.value = spin + azTotal * 0.5;
+  fogU.uWave.value.set(rpx + age * Math.max(w, h) * 0.36, 28 + age * 80, waveAmp);
+
+  const e = camera.matrixWorld.elements;
+  sphU.uCamRight.value.set(e[0], e[1], e[2]);
+  sphU.uCamUp.value.set(e[4], e[5], e[6]);
+  sphU.uCamBack.value.set(e[8], e[9], e[10]);
+  sphU.uCamPos.value.copy(camera.position);
+  sphU.uTanHalf.value = tanHalf;
+  sphU.uAspect.value = w / h;
+  sphU.uR.value = rb;
+  sphU.uRes.value.set(w, h);
+  sphU.uDpr.value = renderer.getPixelRatio();
+  sphU.uBufH.value = renderer.domElement.height;
+  sphU.uTime.value = fogT;
+  sphU.uUnit.value = unit;
+  sphU.uDensity.value = look.density;
+  sphU.uClock.value = clock;
+  sphU.uSpin.value = spin;
+  sphU.uBoil.value = look.boil;
+  sphU.uFocus.value = look.focus;
+  sphU.uTurb.value = look.turb;
+  sphU.uGlass.value = look.glass;
+  sphU.uPulse.value = look.pulse;
+  sphU.uLight.value.set(lightOn ? pointer.x * 0.35 : 0, lightOn ? pointer.y * 0.35 : 0);
+  sphU.uShift.value.set(shiftX, shiftY);
+  sphU.uOrbit.value.set(orbitX, orbitY);
+
+  renderer.setRenderTarget(fogRT);
+  renderer.render(fogScene, screenCam);
+  renderer.setRenderTarget(null);
+  renderer.render(mainScene, screenCam);
+
+  // Первые ~90 кадров — прогрев (компиляция шейдеров), их не меряем
+  frames++;
+  if (frames > 90) {
+    acc += dt;
+    samples++;
+    if (samples >= 60) {
+      if (acc / samples > 0.022 && prIdx < prSteps.length - 1) { prIdx++; resize(); }
+      acc = 0;
+      samples = 0;
+    }
+  }
+  fpsT += dt;
+  fpsN++;
+  if (fpsT >= 0.5) {
+    const pr = prSteps[prIdx].toLocaleString('ru-RU', { maximumFractionDigits: 2 });
+    metaEl.textContent = `${Math.round(fpsN / fpsT)} кадров/с, плотность пикселей ${pr}×`;
+    fpsT = 0;
+    fpsN = 0;
+  }
+}
+
+// ---------------------------------------------------------------- панель
+
+// Шкала цветов в панели и быстрые значения 40…95 — из той же палитры, что и сфера
+const stops = [];
+for (let v = 0; v <= 100; v += 2) stops.push(`${hex(paletteColors(v).mid)} ${v}%`);
+$('strip').style.background = `linear-gradient(to right, ${stops.join(', ')})`;
+const swatchesEl = $('swatches');
+for (let v = 40; v <= 95; v += 5) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.dataset.v = String(v);
+  b.innerHTML = `<span style="background:${hex(paletteColors(v).mid)}"></span>${v}`;
+  b.addEventListener('click', () => { stopSweep(); setIrk(v); });
+  swatchesEl.appendChild(b);
+}
+
+function showIrk(v) {
+  const band = bandOf(v);
+  $('irk-value').textContent = String(v);
+  $('m-value').textContent = String(v);
+  $('irk-band').textContent = band;
+  $('m-band').textContent = band;
+  $('irk-range').value = String(v);
+  $('m-range').value = String(v);
+  $('strip-mark').style.left = `${v}%`;
+  for (const b of swatchesEl.children) b.setAttribute('aria-pressed', String(Number(b.dataset.v) === v));
+}
+function setIrk(v) {
+  irkTarget = v;
+  showIrk(v);
+}
+function stopSweep() {
+  if (!sweeping) return;
+  sweeping = false;
+  $('sweep').textContent = 'Прогнать шкалу 0–100';
+  $('sweep').setAttribute('aria-pressed', 'false');
+}
+$('sweep').addEventListener('click', () => {
+  if (sweeping) { stopSweep(); return; }
+  sweeping = true;
+  if (irkTarget >= 99) setIrk(0);
+  $('sweep').textContent = 'Остановить';
+  $('sweep').setAttribute('aria-pressed', 'true');
+});
+for (const id of ['irk-range', 'm-range']) {
+  $(id).addEventListener('input', (e) => { stopSweep(); setIrk(Number(e.target.value)); });
+}
+$('palette').addEventListener('change', (e) => { paletteOn = e.target.checked; applyPalette(irk); });
+showIrk(irkTarget);
+
+const sliderEls = {};
+function buildSliders(list, hostId) {
+  const host = $(hostId);
+  for (const [key, label, min, max] of list) {
+    const row = document.createElement('label');
+    row.className = 'slider';
+    row.innerHTML = `<span>${label}</span><output></output><input type="range" min="${min}" max="${max}" step="0.01">`;
+    const input = row.querySelector('input');
+    const out = row.querySelector('output');
+    input.addEventListener('input', () => {
+      target[key] = Number(input.value);
+      out.textContent = target[key].toFixed(2);
+      markPreset(null);
+    });
+    host.appendChild(row);
+    sliderEls[key] = { input, out };
+  }
+}
+function syncSliders() {
+  for (const k of KEYS) {
+    sliderEls[k].input.value = String(target[k]);
+    sliderEls[k].out.textContent = target[k].toFixed(2);
+  }
+}
+buildSliders(SPHERE_SLIDERS, 'sliders-sphere');
+buildSliders(FOG_SLIDERS, 'sliders-fog');
+
+const presetsEl = $('presets');
+for (const [id, p] of Object.entries(PRESETS)) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = p.label;
+  b.dataset.id = id;
+  b.addEventListener('click', () => setPreset(id));
+  presetsEl.appendChild(b);
+}
+function markPreset(id) {
+  for (const b of presetsEl.children) b.setAttribute('aria-pressed', String(b.dataset.id === id));
+}
+function setPreset(id) {
+  for (const k of KEYS) target[k] = PRESETS[id][k];
+  syncSliders();
+  markPreset(id);
+  pulse(0.6);
+}
+syncSliders();
+markPreset('source');
+
+const autoEl = $('auto');
+autoEl.checked = !reduceMotion;
+autoEl.addEventListener('change', () => { autoRotate = autoEl.checked; });
+$('depth').addEventListener('change', (e) => { sphU.uDepth.value = e.target.checked ? 1 : 0; });
+$('light').addEventListener('change', (e) => { lightOn = e.target.checked; });
+$('reset').addEventListener('click', () => controls.reset());
+renderer.domElement.addEventListener('dblclick', () => controls.reset());
+
+const panel = $('panel');
+const panelToggle = $('panel-toggle');
+panelToggle.addEventListener('click', () => {
+  const open = panel.classList.toggle('open');
+  panelToggle.setAttribute('aria-expanded', String(open));
+  panelToggle.textContent = open ? 'Скрыть' : 'Настройки';
+});
+
+// Для проверки из консоли
+window.stand = { controls, camera, target, look, setPreset, setIrk, sphU, paletteColors, setAuto: (v) => { autoRotate = v; autoEl.checked = v; } };
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
